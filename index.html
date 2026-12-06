@@ -1,4 +1,28 @@
 <!DOCTYPE html>
+<!--
+  ════════════════════════════════════════════════════════════════════
+  MON BUDGET — Suivi de budget personnel pour mobile (PWA, hors ligne)
+  ════════════════════════════════════════════════════════════════════
+
+  Version 1.2 — Design « Clarity » (design system VMware historique)
+
+  Architecture (fichier unique, aucune dépendance externe) :
+    1. CSS    — variables de couleurs Clarity, entête sombre, cartes à
+                bordures fines, barres de progression, feuille modale de saisie.
+    2. HTML   — entête (navigation par mois + synthèse), sections
+                Budgets / Répartition / Transactions, bouton flottant,
+                feuille de saisie « Nouvelle transaction ».
+    3. JS     — voir les commentaires de section plus bas.
+
+  Données (100 % locales, clée « budgetData » du localStorage) :
+    data = {
+      tx: [ { id, type: 'expense'|'income', amount, cat, date: 'AAAA-MM-JJ', note } ],
+      budgets: { 'AAAA-MM': { 'Catégorie': limiteMensuelle } }
+    }
+
+  Fonctionnement hors ligne : voir sw.js (cache « mon-budget-v2 »).
+  Historique des versions : voir CHANGELOG.md.
+-->
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
@@ -11,6 +35,8 @@
 <link rel="icon" href="icons/icon.svg">
 <link rel="apple-touch-icon" href="icons/icon.svg">
 <style>
+  /* ═══ 1. Variables et base ═══
+     Palette du design system Clarity (VMware historique). */
   :root {
     --clr-blue: #0072a3;
     --clr-blue-hover: #005a82;
@@ -36,6 +62,7 @@
     min-height: 100vh;
     padding-bottom: calc(88px + env(safe-area-inset-bottom));
   }
+  /* ═══ 2. Entête : navigation par mois et synthèse ═══ */
   header {
     background: var(--header-bg);
     color: #fff;
@@ -58,6 +85,7 @@
   .summary .label { font-size: .68rem; opacity: .8; text-transform: uppercase; letter-spacing: .06em; }
   .summary .value { font-size: .95rem; font-weight: 600; margin-top: 4px; word-break: break-all; }
 
+  /* ═══ 3. Contenu principal et cartes ═══ */
   main { padding: 16px; max-width: 560px; margin: 0 auto; }
   section { margin-bottom: 22px; }
   h2 {
@@ -69,6 +97,9 @@
     padding: 14px; box-shadow: 0 1px 2px rgba(0,0,0,.05);
   }
 
+  /* ═══ 4. Budgets mensuels par catégorie ═══
+     Barre latérale colorée selon l'état : verte, ambre (> 80 %) ou rouge (dépassé).
+     La couleur est appliquée via :has() sur la classe de la barre de progression. */
   .budget-row {
     margin-bottom: 10px; border: 1px solid var(--border-light); border-left: 3px solid var(--clr-success);
     border-radius: var(--radius); padding: 10px 12px; background: #fff;
@@ -97,6 +128,7 @@
     padding: 2px 4px;
   }
 
+  /* ═══ 5. Répartition des dépenses par catégorie ═══ */
   .cat-chart .row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
   .cat-chart .row:last-child { margin-bottom: 0; }
   .cat-chart .name { width: 96px; font-size: .8rem; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -104,6 +136,7 @@
   .cat-chart .fill { height: 100%; border-radius: 2px; min-width: 2px; }
   .cat-chart .amt { width: 74px; text-align: right; font-size: .78rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
+  /* ═══ 6. Liste des transactions, groupées par jour ═══ */
   .tx { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--border-light); }
   .tx:last-child { border-bottom: none; }
   .tx .emoji {
@@ -129,6 +162,7 @@
   }
   .empty { text-align: center; color: var(--muted); padding: 26px 10px; font-size: .88rem; }
 
+  /* ═══ 7. Bouton flottant d'ajout ═══ */
   .fab {
     position: fixed; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom));
     width: 56px; height: 56px; border-radius: var(--radius); border: none;
@@ -137,6 +171,7 @@
   }
   .fab:active { background: var(--clr-blue-hover); }
 
+  /* ═══ 8. Feuille modale de saisie (glisse depuis le bas) ═══ */
   .sheet-backdrop {
     position: fixed; inset: 0; background: rgba(27,42,50,.55); opacity: 0;
     pointer-events: none; transition: opacity .2s; z-index: 50;
@@ -172,6 +207,7 @@
     background: var(--clr-blue); color: #fff; font-size: 1rem; font-weight: 600; cursor: pointer;
   }
   .save-btn:active { background: var(--clr-blue-hover); }
+  /* ═══ 9. Barre d'outils : export / import / remise à zéro ═══ */
   .toolbar { display: flex; gap: 8px; margin-top: 10px; }
   .toolbar button {
     flex: 1; padding: 10px; border: 1px solid var(--border); background: #fff; color: var(--muted);
@@ -263,6 +299,9 @@
 <script>
 'use strict';
 
+/* ═══ Référentiels de catégories et couleurs ═══
+   Clé = nom affiché, valeur = emoji. Les couleurs de la répartition
+   sont attribuées selon la position de la catégorie dans CATEGORIES. */
 const CATEGORIES = {
   'Alimentation': '🛒', 'Logement': '🏠', 'Transport': '🚗', 'Loisirs': '🎬',
   'Santé': '💊', 'Shopping': '🛍️', 'Restaurants': '🍽️', 'Abonnements': '📱',
@@ -272,6 +311,8 @@ const INCOME_CATEGORIES = { 'Salaire': '💼', 'Freelance': '💻', 'Rembourseme
 
 const COLORS = ['#14b8a6', '#f59e0b', '#6366f1', '#ef4444', '#0ea5e9', '#a855f7', '#ec4899', '#84cc16', '#f97316', '#64748b'];
 
+/* ═══ Persistance : lecture/écriture du localStorage ═══
+   Toutes les données restent sur l'appareil, rien n'est envoyé en ligne. */
 const store = {
   load() {
     try {
@@ -287,6 +328,9 @@ let current = new Date();
 current.setDate(1);
 let txType = 'expense';
 
+/* ═══ Utilitaires ═══
+   $ : raccourci getElementById · fmt : montant en euros (fr-FR) ·
+   key() : clé du mois affiché « AAAA-MM » · monthTx() : transactions du mois. */
 const $ = id => document.getElementById(id);
 const fmt = n => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -295,6 +339,9 @@ const monthTx = () => data.tx.filter(t => t.date.startsWith(key()));
 const catEmoji = (cat, type) => (type === 'income' ? INCOME_CATEGORIES[cat] : CATEGORIES[cat]) || '📦';
 const catColor = cat => COLORS[Object.keys(CATEGORIES).indexOf(cat) % COLORS.length];
 
+/* ═══ Rendu principal ═══
+   Recalcule tout l'affichage à partir de data : synthèse, budgets,
+   répartition et transactions. Appelé après chaque modification. */
 function render() {
   $('monthLabel').textContent = `${MONTHS[current.getMonth()]} ${current.getFullYear()}`;
 
@@ -313,6 +360,8 @@ function render() {
   renderTx(txs);
 }
 
+/* Budgets du mois affiché : progression, tri par taux de consommation,
+   et liste déroulante des catégories sans budget défini. */
 function renderBudgets(expense) {
   const budgets = data.budgets[key()] || {};
   const list = $('budgetList');
@@ -353,6 +402,7 @@ function renderBudgets(expense) {
     .map(c => `<option value="${c}">${c}</option>`).join('');
 }
 
+/* Répartition : somme des dépenses par catégorie, triée par montant décroissant. */
 function renderChart(txs) {
   const byCat = {};
   txs.filter(t => t.type === 'expense').forEach(t => { byCat[t.cat] = (byCat[t.cat] || 0) + t.amount; });
@@ -368,6 +418,7 @@ function renderChart(txs) {
     </div>`).join('');
 }
 
+/* Transactions du mois, groupées par jour, de la plus récente à la plus ancienne. */
 function renderTx(txs) {
   const el = $('txList');
   if (!txs.length) { el.innerHTML = '<div class="empty">Aucune transaction ce mois-ci.<br>Touchez le bouton ＋ pour en ajouter.</div>'; return; }
@@ -411,6 +462,8 @@ function escapeHtml(s) {
   return d.innerHTML;
 }
 
+/* ═══ Feuille de saisie « Nouvelle transaction » ═══
+   Bascule Dépense/Revenu : la liste des catégories change en conséquence. */
 function openSheet() {
   txType = 'expense';
   $('segExpense').className = 'active-expense';
@@ -439,6 +492,8 @@ $('segIncome').onclick = () => {
   $('segIncome').className = 'active-income'; $('segExpense').className = '';
   $('fCat').innerHTML = Object.entries(INCOME_CATEGORIES).map(([c, e]) => `<option value="${c}">${e} ${c}</option>`).join('');
 };
+/* Enregistrement : contrôle du montant, bascule automatique sur le mois
+   de la transaction saisie si elle n'est pas dans le mois affiché. */
 $('saveTx').onclick = () => {
   const amount = parseFloat($('fAmount').value.replace(',', '.'));
   if (!amount || amount <= 0) { $('fAmount').focus(); return; }
@@ -465,6 +520,8 @@ $('addBudget').onclick = () => {
   store.save(data); render();
 };
 
+/* ═══ Export / import JSON et remise à zéro ═══
+   L'export sert de sauvegarde ; l'import fusionne transactions et budgets. */
 $('exportBtn').onclick = () => {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
@@ -498,6 +555,8 @@ $('clearBtn').onclick = () => {
   }
 };
 
+/* Enregistrement du service worker : rend l'app utilisable hors ligne.
+   En cas d'échec (ex. ouverture locale sans serveur), l'app fonctionne quand même. */
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }

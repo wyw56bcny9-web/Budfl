@@ -1,4 +1,14 @@
-const CACHE = 'mon-budget-v2';
+/* Service worker de « Mon Budget » — rend l'app utilisable hors ligne.
+
+   Stratégie « cache d'abord, réseau ensuite » :
+   - à l'installation, les fichiers essentiels sont mis en cache ;
+   - à chaque requête, la version en cache est servie immédiatement,
+     pendant que la réponse réseau (si disponible) met le cache à jour ;
+   - hors connexion, c'est la copie en cache qui répond.
+
+   ⚠ Incrémenter CACHE (v2 → v3…) à chaque modification des fichiers :
+   l'ancien cache est alors purgé à l'activation. */
+const CACHE = 'mon-budget-v3';
 const ASSETS = ['./', './index.html', './manifest.json', './icons/icon.svg'];
 
 self.addEventListener('install', e => {
