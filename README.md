@@ -25,3 +25,7 @@ L'application fonctionne ensuite sans connexion internet.
 - `manifest.json` — manifeste PWA (installation sur l'écran d'accueil)
 - `sw.js` — service worker (mode hors ligne)
 - `icons/` — icônes de l'application
+
+## Historique des modifications
+
+Voir [CHANGELOG.md](CHANGELOG.md) pour la description détaillée de chaque version (design, fonctionnalités, corrections).
